@@ -1,0 +1,46 @@
+id = "herdr-spaces"
+name = "Spaces"
+version = "0.1.0"
+min_herdr_version = "0.9.5"
+description = "Each space lists its agents in the sidebar, most urgent first"
+platforms = ["linux", "macos"]
+
+[[build]]
+command = ["cargo", "build", "--release", "--locked"]
+
+[[startup]]
+command = ["target/release/herdr-spaces", "sync"]
+
+[[actions]]
+id = "pin"
+title = "Pin or unpin this agent in its space"
+command = ["target/release/herdr-spaces", "pin"]
+
+[[actions]]
+id = "sync"
+title = "Refresh the agent rows"
+command = ["target/release/herdr-spaces", "sync"]
+
+[[events]]
+on = "pane.agent_status_changed"
+command = ["target/release/herdr-spaces", "sync"]
+
+[[events]]
+on = "pane.agent_detected"
+command = ["target/release/herdr-spaces", "sync"]
+
+[[events]]
+on = "pane.closed"
+command = ["target/release/herdr-spaces", "sync"]
+
+[[events]]
+on = "pane.exited"
+command = ["target/release/herdr-spaces", "sync"]
+
+[[events]]
+on = "pane.moved"
+command = ["target/release/herdr-spaces", "sync"]
+
+[[events]]
+on = "workspace.created"
+command = ["target/release/herdr-spaces", "sync"]
