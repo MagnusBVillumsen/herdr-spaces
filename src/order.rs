@@ -50,6 +50,8 @@ pub struct Agent {
     /// Herdr's counter of state changes; higher changed later.
     pub seq: u64,
     pub name: String,
+    /// Where the agent runs: its tab, and the pane's name when it has one.
+    pub place: String,
 }
 
 pub struct Session {
@@ -70,9 +72,39 @@ fn name(a: &Value) -> String {
     }
 }
 
+/// `#2` for a numbered tab, else the tab's name; then `/name` for a named
+/// pane.
+fn place(a: &Value, tabs: &BTreeMap<String, String>, panes: &BTreeMap<String, String>) -> String {
+    let tab = a["tab_id"]
+        .as_str()
+        .and_then(|t| tabs.get(t))
+        .map(|l| {
+            if !l.is_empty() && l.chars().all(|c| c.is_ascii_digit()) {
+                format!("#{l}")
+            } else {
+                l.clone()
+            }
+        })
+        .unwrap_or_default();
+    let pane = a["pane_id"].as_str().and_then(|p| panes.get(p));
+    match pane.map(|l| l.trim()).filter(|l| !l.is_empty()) {
+        Some(pane) if tab.is_empty() => pane.to_owned(),
+        Some(pane) => format!("{tab}/{pane}"),
+        None => tab,
+    }
+}
+
 /// Reads the `snapshot` object of `herdr api snapshot`.
 pub fn parse(snapshot: &Value) -> Session {
     let list = |key: &str| snapshot[key].as_array().cloned().unwrap_or_default();
+    let tabs: BTreeMap<String, String> = list("tabs")
+        .iter()
+        .filter_map(|t| Some((t["tab_id"].as_str()?.into(), t["label"].as_str()?.into())))
+        .collect();
+    let panes: BTreeMap<String, String> = list("panes")
+        .iter()
+        .filter_map(|p| Some((p["pane_id"].as_str()?.into(), p["label"].as_str()?.into())))
+        .collect();
     let workspaces = list("workspaces")
         .iter()
         .filter_map(|w| w["workspace_id"].as_str().map(Into::into))
@@ -86,6 +118,7 @@ pub fn parse(snapshot: &Value) -> Session {
                 status: Status::parse(a["agent_status"].as_str().unwrap_or("")),
                 seq: a["state_change_seq"].as_u64().unwrap_or(0),
                 name: name(a),
+                place: place(a, &tabs, &panes),
             })
         })
         .collect();
@@ -123,8 +156,14 @@ fn clip(s: &str, max: usize) -> String {
     }
 }
 
+/// The place comes before the name, so a narrow sidebar cuts the name.
 pub fn row(a: &Agent) -> String {
-    clip(&format!("{} {}", a.status.glyph(), a.name), MAX_TEXT)
+    let text = if a.place.is_empty() {
+        format!("{} {}", a.status.glyph(), a.name)
+    } else {
+        format!("{} {} {}", a.status.glyph(), a.place, a.name)
+    };
+    clip(&text, MAX_TEXT)
 }
 
 /// The token values for one space: `a1`…`a8` and `more`, `None` to clear.
@@ -144,9 +183,10 @@ mod tests {
     use super::*;
 
     fn agent(pane: &str, status: &str, seq: u64, title: &str) -> Value {
+        let ws = pane.split(':').next().unwrap();
         json!({
             "agent": "claude", "agent_status": status, "pane_id": pane,
-            "workspace_id": pane.split(':').next().unwrap(), "state_change_seq": seq,
+            "workspace_id": ws, "tab_id": format!("{ws}:t1"), "state_change_seq": seq,
             "terminal_title_stripped": title,
         })
     }
@@ -155,6 +195,7 @@ mod tests {
         parse(&json!({
             "focused_pane_id": "w1:p2",
             "workspaces": [{ "workspace_id": "w1" }, { "workspace_id": "w2" }],
+            "tabs": [{ "tab_id": "w1:t1", "label": "2" }],
             "agents": [
                 agent("w1:p1", "idle", 9, "Old idea"),
                 agent("w1:p2", "working", 3, "Refactor"),
@@ -194,10 +235,26 @@ mod tests {
         let s = session();
         let spaces = order(&s, &BTreeSet::new());
         let t = tokens(&spaces["w1"]);
-        assert_eq!(t[0], ("a1".into(), Some("▲ Needs a yes".into())));
-        assert_eq!(t[1].1.as_deref(), Some("● claude"));
+        assert_eq!(t[0], ("a1".into(), Some("▲ #2 Needs a yes".into())));
+        assert_eq!(t[1].1.as_deref(), Some("● #2 claude"));
         assert_eq!(t[5], ("a6".into(), None));
         assert_eq!(t[SLOTS], ("more".into(), None));
+    }
+
+    #[test]
+    fn place_names_the_tab_and_a_named_pane() {
+        let tabs = BTreeMap::from([
+            ("w1:t1".to_owned(), "3".to_owned()),
+            ("w1:t2".to_owned(), "api".to_owned()),
+        ]);
+        let panes = BTreeMap::from([("w1:p1".to_owned(), "parser".to_owned())]);
+        let at = |tab: &str, pane: &str| {
+            place(&json!({ "tab_id": tab, "pane_id": pane }), &tabs, &panes)
+        };
+        assert_eq!(at("w1:t1", "w1:p2"), "#3");
+        assert_eq!(at("w1:t2", "w1:p2"), "api");
+        assert_eq!(at("w1:t1", "w1:p1"), "#3/parser");
+        assert_eq!(at("w9:t1", "w1:p1"), "parser");
     }
 
     #[test]
@@ -208,6 +265,7 @@ mod tests {
             status: Status::Idle,
             seq: 0,
             name: "x".repeat(200),
+            place: String::new(),
         };
         let list = vec![&a; SLOTS + 3];
         let t = tokens(&list);

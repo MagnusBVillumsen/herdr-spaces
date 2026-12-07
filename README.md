@@ -6,14 +6,18 @@ that changed last comes first. Pinned agents stay at the top of their space.
 
 ```
 ● scratchpad
-  ▲ Waiting for approval
-  ◐ Write tests
-  ○ Update README
+  ▲ #1 Waiting for approval
+  ◐ #1/parser Refactor the parser
+  ○ #2 Update README
 ```
+
+Each row says where the agent runs: `#1` is tab 1 (a named tab shows its
+name), and `/parser` is the pane's name when you have named it.
 
 ## How it works
 
-On every agent status change, and when panes close, exit or move, the plugin
+On every agent status change, when panes close, exit or move, and when
+tabs are renamed, moved or closed, the plugin
 reads `herdr api snapshot` and writes the rows as workspace metadata tokens
 `$a1`…`$a8`, plus `$more` (`+N more`) when a space has more agents. Each row
 starts with a status glyph, so sidebar rules can color it:
@@ -44,7 +48,7 @@ rows = [
     { starts_with = "▲", fg = "#f7768e", bold = true },
     { starts_with = "●", fg = "#9ece6a" },
     { starts_with = "◐", fg = "#e0af68" },
-    { starts_with = "○", dim = true },
+    { starts_with = "○", fg = "#9ece6a", dim = true },
   ] }],
   # … the same for $a2 to $a8
   [{ token = "$more", dim = true }],
